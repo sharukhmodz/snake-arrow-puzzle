@@ -327,3 +327,147 @@ jobs:
 
                   MobileAds.initialize(this, status -> runOnUiThread(() -> {
                       loadBanner(bannerId);
+                      loadInter(interId);
+                      loadRewarded(rewardId);
+                  }));
+              }
+
+              private void loadBanner(String id) {
+                  if (id == null || id.isEmpty()) return;
+                  if (adView != null) {
+                      bannerBox.removeAllViews();
+                      adView.destroy();
+                  }
+                  adView = new AdView(this);
+                  adView.setAdSize(AdSize.BANNER);
+                  adView.setAdUnitId(id);
+                  bannerBox.addView(adView);
+                  bannerBox.setVisibility(View.VISIBLE);
+                  adView.loadAd(new AdRequest.Builder().build());
+              }
+
+              private void loadInter(String id) {
+                  if (id == null || id.isEmpty()) return;
+                  InterstitialAd.load(this, id, new AdRequest.Builder().build(),
+                      new InterstitialAdLoadCallback() {
+                          @Override
+                          public void onAdLoaded(InterstitialAd ad) {
+                              mInterstitialAd = ad;
+                              ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+                                  @Override
+                                  public void onAdDismissedFullScreenContent() {
+                                      mInterstitialAd = null;
+                                      loadInter(interId);
+                                  }
+                              });
+                          }
+                          @Override
+                          public void onAdFailedToLoad(LoadAdError err) {
+                              mInterstitialAd = null;
+                          }
+                      });
+              }
+
+              private void showLoadedRewarded(RewardedAd ad) {
+                  ad.show(MainActivity.this, item ->
+                      webView.evaluateJavascript("window.onAdMobRewardEarned&&window.onAdMobRewardEarned()", null)
+                  );
+              }
+
+              private void loadRewarded(String id) {
+                  if (id == null || id.isEmpty()) return;
+                  RewardedAd.load(this, id, new AdRequest.Builder().build(),
+                      new RewardedAdLoadCallback() {
+                          @Override
+                          public void onAdLoaded(RewardedAd ad) {
+                              mRewardedAd = ad;
+                              lastRewardErr = "";
+                              ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+                                  @Override
+                                  public void onAdDismissedFullScreenContent() {
+                                      mRewardedAd = null;
+                                      loadRewarded(rewardId);
+                                  }
+                              });
+                              if (pendingReward) {
+                                  pendingReward = false;
+                                  showLoadedRewarded(ad);
+                              }
+                          }
+                          @Override
+                          public void onAdFailedToLoad(LoadAdError err) {
+                              mRewardedAd = null;
+                              lastRewardErr = "AdMob Err " + err.getCode() + ": " + err.getMessage();
+                              if (pendingReward) {
+                                  pendingReward = false;
+                                  Toast.makeText(MainActivity.this, lastRewardErr, Toast.LENGTH_LONG).show();
+                              }
+                          }
+                      });
+              }
+
+              @Override
+              public void onBackPressed() {
+                  webView.evaluateJavascript("window.handleAndroidBack&&window.handleAndroidBack()", val -> {});
+              }
+
+              public class AdMobBridge {
+                  @JavascriptInterface
+                  public void init(String appId) {}
+
+                  @JavascriptInterface
+                  public void setAdUnits(String b, String i, String r) {
+                      runOnUiThread(() -> {
+                          boolean bChg = b != null && !b.equals(bannerId);
+                          boolean iChg = i != null && !i.equals(interId);
+                          boolean rChg = r != null && !r.equals(rewardId);
+                          bannerId = b == null ? "" : b;
+                          interId = i == null ? "" : i;
+                          rewardId = r == null ? "" : r;
+                          if (bChg) loadBanner(bannerId);
+                          if (iChg || mInterstitialAd == null) loadInter(interId);
+                          if (rChg || mRewardedAd == null) loadRewarded(rewardId);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void showBanner(String id) {
+                      runOnUiThread(() -> {
+                          if (id != null && !id.isEmpty() && !id.equals(bannerId)) {
+                              bannerId = id;
+                              loadBanner(id);
+                          }
+                          bannerBox.setVisibility(View.VISIBLE);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void hideBanner() {
+                      runOnUiThread(() -> bannerBox.setVisibility(View.GONE));
+                  }
+
+                  @JavascriptInterface
+                  public void showInterstitial(String id) {
+                      runOnUiThread(() -> {
+                          if (id != null && !id.isEmpty()) interId = id;
+                          if (mInterstitialAd != null) mInterstitialAd.show(MainActivity.this);
+                          else loadInter(interId);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void showRewarded(String id, String cb) {
+                      runOnUiThread(() -> {
+                          if (id != null && !id.isEmpty()) rewardId = id;
+                          if (mRewardedAd != null) {
+                              showLoadedRewarded(mRewardedAd);
+                          } else {
+                              pendingReward = true;
+                              String msg = lastRewardErr.isEmpty() ? "Ad loading..." : lastRewardErr;
+                              Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+                              loadRewarded(rewardId);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
