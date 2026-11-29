@@ -1,0 +1,360 @@
+name: Build AdMob APK and AAB
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Android AdMob Wrapper Project
+        run: |
+          mkdir -p app/src/main/assets app/src/main/java/com/hwksharukh/snakearrowpuzzle
+          cp index.html app/src/main/assets/index.html
+
+          if [ ! -f release.keystore ]; then
+            keytool -genkeypair -v -keystore release.keystore -alias arzet \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass arzetpass -keypass arzetpass \
+              -dname "CN=hwk sharukh, O=Arzet, C=IN"
+          fi
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "SnakeArrowPuzzle"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.hwksharukh.snakearrowpuzzle'
+              compileSdk 35
+              defaultConfig {
+                  applicationId "com.hwksharukh.snakearrowpuzzle"
+                  minSdk 24
+                  targetSdk 35
+                  versionCode 3
+                  versionName "3.0"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file("../release.keystore")
+                      storePassword "arzetpass"
+                      keyAlias "arzet"
+                      keyPassword "arzetpass"
+                  }
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'com.google.android.gms:play-services-ads:24.6.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+
+              <application
+                  android:allowBackup="true"
+                  android:label="Snake Arrow Puzzle"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+                  android:usesCleartextTraffic="true">
+                  <meta-data
+                      android:name="com.google.android.gms.ads.APPLICATION_ID"
+                      android:value="ca-app-pub-1432255871576881~3328605874" />
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/hwksharukh/snakearrowpuzzle/MainActivity.java
+          package com.hwksharukh.snakearrowpuzzle;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.LinearLayout;
+          import android.widget.Toast;
+
+          import com.google.android.gms.ads.AdRequest;
+          import com.google.android.gms.ads.AdSize;
+          import com.google.android.gms.ads.AdView;
+          import com.google.android.gms.ads.FullScreenContentCallback;
+          import com.google.android.gms.ads.LoadAdError;
+          import com.google.android.gms.ads.MobileAds;
+          import com.google.android.gms.ads.interstitial.InterstitialAd;
+          import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
+          import com.google.android.gms.ads.rewarded.RewardedAd;
+          import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private LinearLayout bannerBox;
+              private AdView adView;
+              private InterstitialAd mInterstitialAd;
+              private RewardedAd mRewardedAd;
+
+              private String bannerId = "ca-app-pub-1432255871576881/5814847618";
+              private String interId = "ca-app-pub-1432255871576881/7629270976";
+              private String rewardId = "ca-app-pub-1432255871576881/6424000519";
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+
+                  webView = new WebView(this);
+                  LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+                  webView.setLayoutParams(wlp);
+
+                  bannerBox = new LinearLayout(this);
+                  bannerBox.setOrientation(LinearLayout.VERTICAL);
+                  bannerBox.setLayoutParams(new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                  root.addView(webView);
+                  root.addView(bannerBox);
+                  setContentView(root);
+
+                  WebSettings s = webView.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setAllowUniversalAccessFromFileURLs(true);
+                  s.setDatabaseEnabled(true);
+
+                  webView.addJavascriptInterface(new AdMobBridge(), "AndroidAdMob");
+                  webView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                          String url = req.getUrl().toString();
+                          if (!url.startsWith("file://")) {
+                              try {
+                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                              } catch (Exception ignored) {}
+                              return true;
+                          }
+                          return false;
+                      }
+                  });
+                  webView.loadUrl("file:///android_asset/index.html");
+
+                  MobileAds.initialize(this, status -> runOnUiThread(() -> {
+                      loadBanner(bannerId);
+                      loadInter(interId);
+                      loadRewarded(rewardId);
+                  }));
+              }
+
+              private void loadBanner(String id) {
+                  if (id == null || id.isEmpty()) return;
+                  if (adView != null) {
+                      bannerBox.removeAllViews();
+                      adView.destroy();
+                  }
+                  adView = new AdView(this);
+                  adView.setAdSize(AdSize.BANNER);
+                  adView.setAdUnitId(id);
+                  bannerBox.addView(adView);
+                  bannerBox.setVisibility(View.VISIBLE);
+                  adView.loadAd(new AdRequest.Builder().build());
+              }
+
+              private void loadInter(String id) {
+                  if (id == null || id.isEmpty()) return;
+                  InterstitialAd.load(this, id, new AdRequest.Builder().build(),
+                      new InterstitialAdLoadCallback() {
+                          @Override
+                          public void onAdLoaded(InterstitialAd ad) {
+                              mInterstitialAd = ad;
+                              ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+                                  @Override
+                                  public void onAdDismissedFullScreenContent() {
+                                      mInterstitialAd = null;
+                                      loadInter(interId);
+                                  }
+                              });
+                          }
+                          @Override
+                          public void onAdFailedToLoad(LoadAdError err) {
+                              mInterstitialAd = null;
+                          }
+                      });
+              }
+
+              private void loadRewarded(String id) {
+                  if (id == null || id.isEmpty()) return;
+                  RewardedAd.load(this, id, new AdRequest.Builder().build(),
+                      new RewardedAdLoadCallback() {
+                          @Override
+                          public void onAdLoaded(RewardedAd ad) {
+                              mRewardedAd = ad;
+                              ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+                                  @Override
+                                  public void onAdDismissedFullScreenContent() {
+                                      mRewardedAd = null;
+                                      loadRewarded(rewardId);
+                                  }
+                              });
+                          }
+                          @Override
+                          public void onAdFailedToLoad(LoadAdError err) {
+                              mRewardedAd = null;
+                          }
+                      });
+              }
+
+              @Override
+              public void onBackPressed() {
+                  webView.evaluateJavascript("window.handleAndroidBack&&window.handleAndroidBack()", val -> {});
+              }
+
+              public class AdMobBridge {
+                  @JavascriptInterface
+                  public void init(String appId) {}
+
+                  @JavascriptInterface
+                  public void setAdUnits(String b, String i, String r) {
+                      runOnUiThread(() -> {
+                          boolean bChg = b != null && !b.equals(bannerId);
+                          bannerId = b == null ? "" : b;
+                          interId = i == null ? "" : i;
+                          rewardId = r == null ? "" : r;
+                          if (bChg) loadBanner(bannerId);
+                          if (mInterstitialAd == null) loadInter(interId);
+                          if (mRewardedAd == null) loadRewarded(rewardId);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void showBanner(String id) {
+                      runOnUiThread(() -> {
+                          if (id != null && !id.isEmpty() && !id.equals(bannerId)) {
+                              bannerId = id;
+                              loadBanner(id);
+                          }
+                          bannerBox.setVisibility(View.VISIBLE);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void hideBanner() {
+                      runOnUiThread(() -> bannerBox.setVisibility(View.GONE));
+                  }
+
+                  @JavascriptInterface
+                  public void showInterstitial(String id) {
+                      runOnUiThread(() -> {
+                          if (id != null && !id.isEmpty()) interId = id;
+                          if (mInterstitialAd != null) mInterstitialAd.show(MainActivity.this);
+                          else loadInter(interId);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void showRewarded(String id, String cb) {
+                      runOnUiThread(() -> {
+                          if (id != null && !id.isEmpty()) rewardId = id;
+                          if (mRewardedAd != null) {
+                              mRewardedAd.show(MainActivity.this, item ->
+                                  webView.evaluateJavascript("window.onAdMobRewardEarned&&window.onAdMobRewardEarned()", null)
+                              );
+                          } else {
+                              Toast.makeText(MainActivity.this, "Ad loading, please wait...", Toast.LENGTH_SHORT).show();
+                              loadRewarded(rewardId);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void exitApp() {
+                      runOnUiThread(() -> finish());
+                  }
+              }
+          }
+          EOF
+
+      - name: Build APK and Play Store AAB
+        run: gradle assembleDebug bundleRelease --no-daemon
+
+      - name: Upload APK, AAB and Keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnakeArrowPuzzle-Build
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/bundle/release/app-release.aab
+            release.keystore
