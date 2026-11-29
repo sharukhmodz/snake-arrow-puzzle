@@ -20,10 +20,19 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Generate Android AdMob Wrapper Project
+      - name: Generate Android AdMob Project with Logo & Fixes
         run: |
-          mkdir -p app/src/main/assets app/src/main/java/com/hwksharukh/snakearrowpuzzle
+          mkdir -p app/src/main/assets app/src/main/java/com/hwksharukh/snakearrowpuzzle \
+                   app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26 \
+                   app/src/main/res/mipmap-xxxhdpi
           cp index.html app/src/main/assets/index.html
+
+          python3 - << 'FIXEOF'
+          p = 'app/src/main/assets/index.html'
+          s = open(p, encoding='utf-8').read()
+          s = s.replace("err.textContent='Invalid Email or Password'", "err.textContent=(j&&j.error&&j.error.message)||'Login failed'")
+          open(p, 'w', encoding='utf-8').write(s)
+          FIXEOF
 
           if [ ! -f release.keystore ]; then
             keytool -genkeypair -v -keystore release.keystore -alias arzet \
@@ -31,6 +40,92 @@ jobs:
               -storepass arzetpass -keypass arzetpass \
               -dname "CN=hwk sharukh, O=Arzet, C=IN"
           fi
+
+          if [ -f icon.png ]; then
+            cp icon.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+            cp icon.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+            cp icon.png playstore-icon-512x512.png
+          else
+            python3 - << 'PYEOF'
+          import math, struct, zlib
+          def dist_seg(px, py, ax, ay, bx, by):
+              vx, vy = bx - ax, by - ay
+              t = max(0.0, min(1.0, ((px - ax)*vx + (py - ay)*vy) / (vx*vx + vy*vy + 1e-9)))
+              return math.hypot(px - (ax + t*vx), py - (ay + t*vy))
+          def write_png(path, size):
+              raw = bytearray()
+              for y in range(size):
+                  raw.append(0)
+                  ny = y / size
+                  for x in range(size):
+                      nx = x / size
+                      r = int(15 + 18 * ny)
+                      g = int(23 + 52 * nx + 20 * ny)
+                      b = int(66 + 135 * (1 - ny*0.4))
+                      d_body = min(dist_seg(nx, ny, 0.30, 0.74, 0.30, 0.38),
+                                   dist_seg(nx, ny, 0.30, 0.38, 0.68, 0.38))
+                      d_head = math.hypot(nx - 0.68, ny - 0.38)
+                      d_eye1 = math.hypot(nx - 0.71, ny - 0.335)
+                      d_eye2 = math.hypot(nx - 0.71, ny - 0.425)
+                      d_pup1 = math.hypot(nx - 0.722, ny - 0.335)
+                      d_pup2 = math.hypot(nx - 0.722, ny - 0.425)
+                      d_tng  = dist_seg(nx, ny, 0.77, 0.38, 0.86, 0.38)
+                      if d_tng < 0.015:
+                          r, g, b = 255, 59, 92
+                      if d_body < 0.068 or d_head < 0.105:
+                          r, g, b = 251, 191, 36
+                      if d_eye1 < 0.032 or d_eye2 < 0.032:
+                          r, g, b = 255, 255, 255
+                      if d_pup1 < 0.016 or d_pup2 < 0.016:
+                          r, g, b = 15, 23, 42
+                      raw.extend((r, g, b, 255))
+              def chunk(tag, data):
+                  return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack('!IIBBBBB', size, size, 8, 6, 0, 0, 0)
+              with open(path, 'wb') as f:
+                  f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + chunk(b'IEND', b''))
+          write_png('app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', 192)
+          write_png('app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png', 192)
+          write_png('playstore-icon-512x512.png', 512)
+          PYEOF
+          fi
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_bg.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#172554" android:pathData="M0,0h108v108h-108z"/>
+              <path android:fillColor="#1D4ED8" android:pathData="M0,0h108v65Q54,95 0,65z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_fg.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:strokeColor="#FBBF24" android:strokeWidth="12"
+                    android:strokeLineCap="round" android:strokeLineJoin="round"
+                    android:pathData="M34,76 V42 H71"/>
+              <path android:strokeColor="#FF3B5C" android:strokeWidth="2.4"
+                    android:strokeLineCap="round"
+                    android:pathData="M80,42 H88 M88,42 L91,39 M88,42 L91,45"/>
+              <path android:fillColor="#F59E0B"
+                    android:pathData="M71,31 A11,11 0 1,1 70.9,31 Z"/>
+              <path android:fillColor="#FFFFFF"
+                    android:pathData="M74,34 A3.5,3.5 0 1,1 73.9,34 Z M74,43 A3.5,3.5 0 1,1 73.9,43 Z"/>
+              <path android:fillColor="#0F172A"
+                    android:pathData="M75.4,35.6 A1.8,1.8 0 1,1 75.3,35.6 Z M75.4,44.6 A1.8,1.8 0 1,1 75.3,44.6 Z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_bg"/>
+              <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          EOF
+
+          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
 
           cat << 'EOF' > settings.gradle
           pluginManagement {
@@ -109,6 +204,8 @@ jobs:
 
               <application
                   android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:label="Snake Arrow Puzzle"
                   android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
                   android:usesCleartextTraffic="true">
@@ -156,12 +253,17 @@ jobs:
           import com.google.android.gms.ads.rewarded.RewardedAd;
           import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
 
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+
           public class MainActivity extends Activity {
               private WebView webView;
               private LinearLayout bannerBox;
               private AdView adView;
               private InterstitialAd mInterstitialAd;
               private RewardedAd mRewardedAd;
+              private boolean pendingReward = false;
+              private String lastRewardErr = "";
 
               private String bannerId = "ca-app-pub-1432255871576881/5814847618";
               private String interId = "ca-app-pub-1432255871576881/7629270976";
@@ -175,9 +277,8 @@ jobs:
                   root.setOrientation(LinearLayout.VERTICAL);
 
                   webView = new WebView(this);
-                  LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-                  webView.setLayoutParams(wlp);
+                  webView.setLayoutParams(new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
                   bannerBox = new LinearLayout(this);
                   bannerBox.setOrientation(LinearLayout.VERTICAL);
@@ -201,7 +302,7 @@ jobs:
                       @Override
                       public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                           String url = req.getUrl().toString();
-                          if (!url.startsWith("file://")) {
+                          if (!url.startsWith("https://arzet-arrow-puzzle.firebaseapp.com/") && !url.startsWith("file://")) {
                               try {
                                   startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                               } catch (Exception ignored) {}
@@ -210,151 +311,19 @@ jobs:
                           return false;
                       }
                   });
-                  webView.loadUrl("file:///android_asset/index.html");
+
+                  try {
+                      InputStream is = getAssets().open("index.html");
+                      ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int len;
+                      while ((len = is.read(buf)) != -1) bos.write(buf, 0, len);
+                      is.close();
+                      String html = bos.toString("UTF-8");
+                      webView.loadDataWithBaseURL("https://arzet-arrow-puzzle.firebaseapp.com/", html, "text/html", "UTF-8", null);
+                  } catch (Exception e) {
+                      webView.loadUrl("file:///android_asset/index.html");
+                  }
 
                   MobileAds.initialize(this, status -> runOnUiThread(() -> {
                       loadBanner(bannerId);
-                      loadInter(interId);
-                      loadRewarded(rewardId);
-                  }));
-              }
-
-              private void loadBanner(String id) {
-                  if (id == null || id.isEmpty()) return;
-                  if (adView != null) {
-                      bannerBox.removeAllViews();
-                      adView.destroy();
-                  }
-                  adView = new AdView(this);
-                  adView.setAdSize(AdSize.BANNER);
-                  adView.setAdUnitId(id);
-                  bannerBox.addView(adView);
-                  bannerBox.setVisibility(View.VISIBLE);
-                  adView.loadAd(new AdRequest.Builder().build());
-              }
-
-              private void loadInter(String id) {
-                  if (id == null || id.isEmpty()) return;
-                  InterstitialAd.load(this, id, new AdRequest.Builder().build(),
-                      new InterstitialAdLoadCallback() {
-                          @Override
-                          public void onAdLoaded(InterstitialAd ad) {
-                              mInterstitialAd = ad;
-                              ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-                                  @Override
-                                  public void onAdDismissedFullScreenContent() {
-                                      mInterstitialAd = null;
-                                      loadInter(interId);
-                                  }
-                              });
-                          }
-                          @Override
-                          public void onAdFailedToLoad(LoadAdError err) {
-                              mInterstitialAd = null;
-                          }
-                      });
-              }
-
-              private void loadRewarded(String id) {
-                  if (id == null || id.isEmpty()) return;
-                  RewardedAd.load(this, id, new AdRequest.Builder().build(),
-                      new RewardedAdLoadCallback() {
-                          @Override
-                          public void onAdLoaded(RewardedAd ad) {
-                              mRewardedAd = ad;
-                              ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-                                  @Override
-                                  public void onAdDismissedFullScreenContent() {
-                                      mRewardedAd = null;
-                                      loadRewarded(rewardId);
-                                  }
-                              });
-                          }
-                          @Override
-                          public void onAdFailedToLoad(LoadAdError err) {
-                              mRewardedAd = null;
-                          }
-                      });
-              }
-
-              @Override
-              public void onBackPressed() {
-                  webView.evaluateJavascript("window.handleAndroidBack&&window.handleAndroidBack()", val -> {});
-              }
-
-              public class AdMobBridge {
-                  @JavascriptInterface
-                  public void init(String appId) {}
-
-                  @JavascriptInterface
-                  public void setAdUnits(String b, String i, String r) {
-                      runOnUiThread(() -> {
-                          boolean bChg = b != null && !b.equals(bannerId);
-                          bannerId = b == null ? "" : b;
-                          interId = i == null ? "" : i;
-                          rewardId = r == null ? "" : r;
-                          if (bChg) loadBanner(bannerId);
-                          if (mInterstitialAd == null) loadInter(interId);
-                          if (mRewardedAd == null) loadRewarded(rewardId);
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void showBanner(String id) {
-                      runOnUiThread(() -> {
-                          if (id != null && !id.isEmpty() && !id.equals(bannerId)) {
-                              bannerId = id;
-                              loadBanner(id);
-                          }
-                          bannerBox.setVisibility(View.VISIBLE);
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void hideBanner() {
-                      runOnUiThread(() -> bannerBox.setVisibility(View.GONE));
-                  }
-
-                  @JavascriptInterface
-                  public void showInterstitial(String id) {
-                      runOnUiThread(() -> {
-                          if (id != null && !id.isEmpty()) interId = id;
-                          if (mInterstitialAd != null) mInterstitialAd.show(MainActivity.this);
-                          else loadInter(interId);
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void showRewarded(String id, String cb) {
-                      runOnUiThread(() -> {
-                          if (id != null && !id.isEmpty()) rewardId = id;
-                          if (mRewardedAd != null) {
-                              mRewardedAd.show(MainActivity.this, item ->
-                                  webView.evaluateJavascript("window.onAdMobRewardEarned&&window.onAdMobRewardEarned()", null)
-                              );
-                          } else {
-                              Toast.makeText(MainActivity.this, "Ad loading, please wait...", Toast.LENGTH_SHORT).show();
-                              loadRewarded(rewardId);
-                          }
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void exitApp() {
-                      runOnUiThread(() -> finish());
-                  }
-              }
-          }
-          EOF
-
-      - name: Build APK and Play Store AAB
-        run: gradle assembleDebug bundleRelease --no-daemon
-
-      - name: Upload APK, AAB and Keystore
-        uses: actions/upload-artifact@v4
-        with:
-          name: SnakeArrowPuzzle-Build
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/bundle/release/app-release.aab
-            release.keystore
